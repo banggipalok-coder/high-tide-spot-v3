@@ -1,0 +1,469 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HIGH TIDE AT LOW LIGHT — every wrong tap raises the water</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:Georgia,'Times New Roman',serif;background:linear-gradient(180deg,#141033,#241547 55%,#0d2b3d);color:#ffeedd;min-height:100vh}
+header{max-width:1180px;margin:0 auto;padding:14px 16px 6px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+h1{margin:0;font-size:30px;letter-spacing:2px;color:#ffd98a;text-shadow:0 2px 0 #7a3b12,0 0 22px #ff9d3c66}
+.sub{font-size:14px;color:#cfd8ff;font-style:italic}
+.hud{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.pill{background:#ffffff1c;border:1px solid #ffffff3a;border-radius:999px;padding:7px 13px;font-size:15px}
+#left{font-size:26px;font-weight:bold;color:#7df9ff;background:#062a3d;border:2px solid #7df9ff;padding:5px 16px;border-radius:12px;text-shadow:0 0 10px #7df9ff}
+button{font-family:inherit;font-size:15px;background:linear-gradient(180deg,#ffb347,#ff7b39);color:#2b1200;border:2px solid #ffd98a;border-radius:10px;padding:8px 14px;cursor:pointer;font-weight:bold}
+button:hover{filter:brightness(1.12)}button:disabled{opacity:.45;cursor:default}
+#waterWrap{max-width:1180px;margin:4px auto;padding:0 16px}
+#waterBarOuter{height:18px;background:#081a2a;border:1px solid #7df9ff88;border-radius:9px;overflow:hidden}
+#waterBar{height:100%;width:8%;background:linear-gradient(90deg,#1e90c8,#5fe3ff);transition:width .5s}
+#waterLabel{font-size:13px;color:#aee9ff;margin-top:2px}
+main{max-width:1180px;margin:0 auto;padding:8px 16px 20px}
+#panels{display:flex;gap:14px;justify-content:center;flex-wrap:wrap}
+.panelWrap{text-align:center}.panelWrap .tag{font-size:13px;color:#ffd98a;letter-spacing:1px;margin-bottom:4px}
+canvas.game{width:min(540px,94vw);height:auto;border:3px solid #ffd98a;border-radius:14px;box-shadow:0 10px 34px #000a;background:#223;cursor:crosshair}
+canvas.game.active{outline:3px solid #7df9ff}
+#msg{text-align:center;font-size:18px;min-height:26px;margin:10px 0;color:#ffe9b0}
+#clue{text-align:center;font-size:15px;color:#aee9ff;min-height:20px;font-style:italic}
+#grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:10px}
+@media(max-width:760px){#grid{grid-template-columns:repeat(2,1fr)}h1{font-size:22px}}
+.card{background:#ffffff14;border:1px solid #ffffff33;border-radius:12px;padding:8px;cursor:pointer;text-align:center}
+.card:hover{border-color:#ffd98a}.card canvas{width:100%;height:auto;border-radius:8px}
+.card b{display:block;margin-top:6px;color:#ffd98a;font-size:15px}.card span{font-size:13px;color:#cfd8ff}
+#overlay{position:fixed;inset:0;background:#0a0620cc;display:none;align-items:center;justify-content:center;z-index:9}
+#overlay .box{background:linear-gradient(180deg,#2b1a4d,#14264d);border:3px solid #ffd98a;border-radius:18px;padding:28px 34px;text-align:center;max-width:480px;box-shadow:0 0 50px #ff9d3c55}
+#overlay h2{margin:0 0 8px;color:#ffd98a;font-size:30px}
+footer{text-align:center;font-size:13px;color:#9fb4d8;padding:8px 16px 22px}
+.kbd{background:#ffffff22;border-radius:5px;padding:1px 6px;font-size:12px}
+</style></head><body>
+<header><div><h1>🌊 HIGH TIDE AT LOW LIGHT</h1><div class="sub">Two painted harbors. Every wrong tap raises the water — crates float, the dock floods. Find every difference before the tide takes the town.</div></div>
+<div class="hud"><div id="left">— LEFT</div><div class="pill" id="sceneName">Pick a harbor</div><div class="pill" id="timer">⏱ 0:00</div><div class="pill" id="score">★ 0</div><button id="hintBtn">💡 Hint (H)</button><button id="menuBtn">🗺 Harbors</button></div></header>
+<div id="waterWrap"><div id="waterBarOuter"><div id="waterBar"></div></div><div id="waterLabel">🌊 Tide level — wrong taps raise it. Find differences to hold it back.</div></div>
+<main>
+<div id="play" style="display:none"><div id="panels">
+<div class="panelWrap"><div class="tag">◀ HARBOR A</div><canvas class="game" id="cvA" width="540" height="400"></canvas></div>
+<div class="panelWrap"><div class="tag">HARBOR B ▶</div><canvas class="game" id="cvB" width="540" height="400"></canvas></div>
+</div><div id="msg">Tap a difference on either harbor.</div><div id="clue"></div></div>
+<div id="menu"><div id="grid"></div></div>
+</main>
+<div id="overlay"><div class="box"><h2 id="ovTitle"></h2><p id="ovText"></p><button id="ovBtn">Continue</button></div></div>
+<footer>Keyboard: <span class="kbd">←↑↓→</span> move ring · <span class="kbd">Enter</span> tap · <span class="kbd">Tab</span> switch harbor · <span class="kbd">H</span> hint · Works fully offline. Original painted art, generated in code.</footer>
+<script>
+'use strict';
+const W=540,H=400;
+// ---------- helpers ----------
+function grad(c,x,y,w,h,stops){const g=c.createLinearGradient(x,y,x,y+h);for(const[s,col]of stops)g.addColorStop(s,col);return g;}
+function rr(c,x,y,w,h,r){c.beginPath();c.moveTo(x+r,y);c.arcTo(x+w,y,x+w,y+h,r);c.arcTo(x+w,y+h,x,y+h,r);c.arcTo(x,y+h,x,y,r);c.arcTo(x,y,x+w,y,r);c.closePath();}
+function shadow(c,x,y,w){c.save();c.fillStyle='rgba(10,5,30,.35)';c.beginPath();c.ellipse(x,y,w,w*.22,0,0,7);c.fill();c.restore();}
+function rng(seed){let s=seed*9301+49297;return()=>{s=(s*9301+49297)%233280;return s/233280;};}
+// ---------- object painters (each object: {k,x,y,s,c,c2,t,n,flip}) ----------
+function drawBuilding(c,o){const w=54*o.s,h=86*o.s,x=o.x-w/2,y=o.y-h;shadow(c,o.x,o.y+3,w*.62);
+ c.fillStyle=grad(c,x,y,w,h,[[0,o.c],[1,shade(o.c,-38)]]);rr(c,x,y,w,h,4);c.fill();
+ c.fillStyle='rgba(255,255,255,.14)';c.fillRect(x+3,y+4,5,h-8);
+ // roof variants by n
+ c.fillStyle=o.c2||'#5a2d1a';if(o.n%3===0){c.beginPath();c.moveTo(x-5,y);c.lineTo(o.x,y-22*o.s);c.lineTo(x+w+5,y);c.closePath();c.fill();}
+ else if(o.n%3===1){rr(c,x-3,y-9*o.s,w+6,10*o.s,3);c.fill();}else{c.beginPath();c.arc(o.x,y,w*.36,Math.PI,0);c.fill();}
+ // windows
+ const cols=2+(o.n%2),rows=3;for(let i=0;i<cols;i++)for(let j=0;j<rows;j++){const wx=x+8+i*(w-16)/(cols-1||1)-5,wy=y+12+j*(h-30)/rows;
+  const lit=((i*7+j*3+o.n)%3!==0);c.fillStyle=lit?'#ffd76a':'#2b3a55';rr(c,wx,wy,10*o.s,13*o.s,2);c.fill();if(lit){c.fillStyle='rgba(255,215,106,.25)';c.beginPath();c.arc(wx+5*o.s,wy+6*o.s,11*o.s,0,7);c.fill();}}
+ c.fillStyle='#3a2012';rr(c,o.x-7*o.s,o.y-20*o.s,14*o.s,20*o.s,3);c.fill();
+ if(o.t){c.fillStyle='#fff3d0';c.font=`bold ${11*o.s}px Georgia`;c.textAlign='center';c.fillText(o.t,o.x,y-26*o.s);}}
+function shade(hex,amt){const n=parseInt(hex.slice(1),16);let r=(n>>16)+amt,g=((n>>8)&255)+amt,b=(n&255)+amt;r=Math.max(0,Math.min(255,r));g=Math.max(0,Math.min(255,g));b=Math.max(0,Math.min(255,b));return`rgb(${r},${g},${b})`;}
+function drawLighthouse(c,o){const h=120*o.s,x=o.x,y=o.y;shadow(c,x,y+3,26*o.s);
+ for(let i=0;i<4;i++){c.fillStyle=i%2?o.c:'#f4ead2';const w1=30*o.s-i*3*o.s,w2=30*o.s-(i+1)*3*o.s,yy=y-h+i*h/4;c.beginPath();c.moveTo(x-w1/2,yy+h/4);c.lineTo(x-w2/2,yy);c.lineTo(x+w2/2,yy);c.lineTo(x+w1/2,yy+h/4);c.closePath();c.fill();}
+ c.fillStyle='#22283a';rr(c,x-11*o.s,y-h-16*o.s,22*o.s,16*o.s,3);c.fill();c.fillStyle='#ffe98a';c.beginPath();c.arc(x,y-h-8*o.s,6*o.s,0,7);c.fill();
+ c.save();c.globalAlpha=.28;c.fillStyle='#ffe98a';c.beginPath();c.moveTo(x,y-h-8*o.s);c.lineTo(x+(o.flip?-150:150)*o.s,y-h+18*o.s);c.lineTo(x+(o.flip?-150:150)*o.s,y-h-34*o.s);c.closePath();c.fill();c.restore();}
+function drawBoat(c,o){const x=o.x,y=o.y,s=o.s,f=o.flip?-1:1;shadow(c,x,y+6,34*s);
+ c.fillStyle=grad(c,x-34*s,y-10*s,68*s,20*s,[[0,o.c],[1,shade(o.c,-45)]]);c.beginPath();c.moveTo(x-34*s,y-8*s);c.lineTo(x+34*s,y-8*s);c.lineTo(x+22*s,y+8*s);c.lineTo(x-22*s,y+8*s);c.closePath();c.fill();
+ c.fillStyle='#fff3d0';c.font=`bold ${10*s}px Georgia`;c.textAlign='center';if(o.t)c.fillText(o.t,x,y+2*s);
+ c.strokeStyle='#4a2c14';c.lineWidth=3*s;c.beginPath();c.moveTo(x,y-8*s);c.lineTo(x,y-52*s);c.stroke();
+ c.fillStyle=o.c2||'#f7ecd2';c.beginPath();c.moveTo(x,y-52*s);c.lineTo(x,y-12*s);c.lineTo(x+f*30*s,y-12*s);c.closePath();c.fill();
+ c.fillStyle=o.c;c.beginPath();c.moveTo(x,y-52*s);c.lineTo(x+f*14*s,y-46*s);c.lineTo(x,y-40*s);c.closePath();c.fill();}
+function drawStall(c,o){const x=o.x,y=o.y,s=o.s;shadow(c,x,y+3,30*s);
+ c.fillStyle='#6b4020';rr(c,x-26*s,y-26*s,52*s,26*s,3);c.fill();
+ for(let i=0;i<5;i++){c.fillStyle=i%2?o.c:'#fff3d0';c.fillRect(x-28*s+i*11.2*s,y-42*s,11.2*s,16*s);}
+ c.beginPath();c.moveTo(x-30*s,y-26*s);c.lineTo(x,y-44*s);c.lineTo(x+30*s,y-26*s);c.closePath();c.fillStyle='rgba(0,0,0,.12)';c.fill();
+ const goods=['#ff5a4e','#ffb347','#7dd069','#ff7bc0'];for(let i=0;i<4;i++){c.fillStyle=goods[(i+o.n)%4];c.beginPath();c.arc(x-16*s+i*10*s,y-30*s,5*s,0,7);c.fill();}
+ if(o.t){c.fillStyle='#fff3d0';c.font=`bold ${11*s}px Georgia`;c.textAlign='center';c.fillText(o.t,x,y-48*s);}}
+function drawPerson(c,o){const x=o.x,y=o.y,s=o.s,f=o.flip?-1:1;shadow(c,x,y+2,10*s);
+ c.fillStyle=o.c;rr(c,x-6*s,y-24*s,12*s,16*s,5*s);c.fill();c.fillStyle='#f2c79b';c.beginPath();c.arc(x,y-30*s,6*s,0,7);c.fill();
+ c.fillStyle=o.c2||'#ffd76a';c.beginPath();c.arc(x,y-33*s,6.5*s,Math.PI,0);c.fill();c.fillRect(x-8*s,y-34*s,16*s,2.5*s);
+ c.strokeStyle='#33304a';c.lineWidth=3*s;c.beginPath();c.moveTo(x-3*s,y-8*s);c.lineTo(x-4*s,y);c.moveTo(x+3*s,y-8*s);c.lineTo(x+5*s,y);c.stroke();
+ c.strokeStyle=o.c;c.beginPath();c.moveTo(x+f*5*s,y-20*s);c.lineTo(x+f*12*s,y-12*s);c.stroke();}
+function drawTree(c,o){const x=o.x,y=o.y,s=o.s;shadow(c,x,y+2,16*s);c.fillStyle='#4a2c14';c.fillRect(x-3*s,y-22*s,6*s,22*s);
+ for(const[dx,dy,r]of[[0,-34,17],[-12,-26,12],[12,-26,12],[0,-22,13]]){c.fillStyle=grad(c,x+dx*s-r*s,y+dy*s-r*s,2*r*s,2*r*s,[[0,shade(o.c,32)],[1,shade(o.c,-30)]]);c.beginPath();c.arc(x+dx*s,y+dy*s,r*s,0,7);c.fill();}
+ c.fillStyle='#ff5a4e';for(let i=0;i<o.n%4;i++){c.beginPath();c.arc(x-9*s+i*7*s,y-28*s+(i%2)*8*s,2.6*s,0,7);c.fill();}}
+function drawLamp(c,o){const x=o.x,y=o.y,s=o.s;shadow(c,x,y+2,9*s);c.strokeStyle='#22283a';c.lineWidth=3*s;c.beginPath();c.moveTo(x,y);c.lineTo(x,y-40*s);c.stroke();
+ c.fillStyle='#ffe98a';c.beginPath();c.arc(x,y-45*s,6*s,0,7);c.fill();c.save();c.globalAlpha=.3;c.beginPath();c.arc(x,y-45*s,15*s,0,7);c.fill();c.restore();}
+function drawCrate(c,o,wy){const x=o.x,s=o.s;let y=o.y;const floatY=wy-6*s;if(floatY<y)y=floatY+Math.sin(x*.4)*1.5;
+ shadow(c,x,Math.max(y,o.y)+8*s,16*s);c.fillStyle=grad(c,x-14*s,y-14*s,28*s,28*s,[[0,'#c98a4b'],[1,'#8a5a28']]);rr(c,x-14*s,y-14*s,28*s,28*s,3);c.fill();
+ c.strokeStyle='#6b4020';c.lineWidth=2*s;c.strokeRect(x-14*s,y-14*s,28*s,28*s);c.beginPath();c.moveTo(x-14*s,y-14*s);c.lineTo(x+14*s,y+14*s);c.moveTo(x+14*s,y-14*s);c.lineTo(x-14*s,y+14*s);c.stroke();
+ if(o.t){c.fillStyle='#fff3d0';c.font=`bold ${10*s}px Georgia`;c.textAlign='center';c.fillText(o.t,x,y+3*s);}}
+function drawBarrel(c,o){const x=o.x,y=o.y,s=o.s;shadow(c,x,y+2,11*s);c.fillStyle=grad(c,x-10*s,y-24*s,20*s,24*s,[[0,o.c],[1,shade(o.c,-40)]]);rr(c,x-10*s,y-24*s,20*s,24*s,6*s);c.fill();c.strokeStyle='rgba(0,0,0,.4)';c.beginPath();c.moveTo(x-10*s,y-16*s);c.lineTo(x+10*s,y-16*s);c.moveTo(x-10*s,y-7*s);c.lineTo(x+10*s,y-7*s);c.stroke();}
+function drawSign(c,o){const x=o.x,y=o.y,s=o.s;shadow(c,x,y+2,14*s);c.fillStyle='#4a2c14';c.fillRect(x-2*s,y-30*s,4*s,30*s);
+ c.fillStyle=grad(c,x-26*s,y-52*s,52*s,24*s,[[0,o.c],[1,shade(o.c,-35)]]);rr(c,x-26*s,y-52*s,52*s,24*s,4);c.fill();c.strokeStyle='#fff3d0';c.lineWidth=1.6*s;c.strokeRect(x-26*s,y-52*s,52*s,24*s);
+ c.fillStyle='#fff3d0';c.font=`bold ${13*s}px Georgia`;c.textAlign='center';c.fillText(o.t||'',x,y-36*s);}
+function drawBuoy(c,o,wy){const x=o.x,s=o.s,y=Math.min(o.y,wy-2*s)+Math.sin(x*.5)*1.5;c.fillStyle=o.c;c.beginPath();c.moveTo(x-10*s,y);c.lineTo(x+10*s,y);c.lineTo(x+5*s,y-18*s);c.lineTo(x-5*s,y-18*s);c.closePath();c.fill();c.fillStyle='#fff3d0';c.fillRect(x-7*s,y-11*s,14*s,4*s);c.fillStyle='#ffe98a';c.beginPath();c.arc(x,y-21*s,3.5*s,0,7);c.fill();}
+function drawGull(c,o){const x=o.x,y=o.y,s=o.s;c.strokeStyle='#f4f7ff';c.lineWidth=2.4*s;c.beginPath();c.moveTo(x-11*s,y);c.quadraticCurveTo(x-4*s,y-6*s,x,y);c.quadraticCurveTo(x+4*s,y-6*s,x+11*s,y);c.stroke();}
+function drawCloud(c,o){const x=o.x,y=o.y,s=o.s;c.fillStyle=o.c;for(const[dx,dy,r]of[[0,0,16],[-15,3,11],[15,3,12],[0,5,13]]){c.beginPath();c.arc(x+dx*s,y+dy*s,r*s,0,7);c.fill();}}
+function drawCat(c,o){const x=o.x,y=o.y,s=o.s,f=o.flip?-1:1;shadow(c,x,y+2,10*s);c.fillStyle=o.c;c.beginPath();c.ellipse(x,y-6*s,11*s,6*s,0,0,7);c.fill();c.beginPath();c.arc(x+f*10*s,y-11*s,5*s,0,7);c.fill();
+ c.beginPath();c.moveTo(x+f*7*s,y-15*s);c.lineTo(x+f*8*s,y-20*s);c.lineTo(x+f*11*s,y-15*s);c.closePath();c.fill();c.strokeStyle=o.c;c.lineWidth=2.4*s;c.beginPath();c.moveTo(x-f*10*s,y-8*s);c.quadraticCurveTo(x-f*17*s,y-14*s,x-f*15*s,y-20*s);c.stroke();}
+function drawCrane(c,o){const x=o.x,y=o.y,s=o.s;shadow(c,x,y+3,20*s);c.strokeStyle='#3a3f55';c.lineWidth=5*s;c.beginPath();c.moveTo(x,y);c.lineTo(x,y-80*s);c.lineTo(x+52*s,y-80*s);c.stroke();c.lineWidth=2*s;c.beginPath();c.moveTo(x+44*s,y-80*s);c.lineTo(x+44*s,y-52*s);c.stroke();c.fillStyle='#8a5a28';rr(c,x+34*s,y-52*s,20*s,16*s,2);c.fill();}
+function drawFlag(c,o){const x=o.x,y=o.y,s=o.s;c.strokeStyle='#e8e2d0';c.lineWidth=2.4*s;c.beginPath();c.moveTo(x,y);c.lineTo(x,y-44*s);c.stroke();c.fillStyle=o.c;c.beginPath();c.moveTo(x,y-44*s);c.lineTo(x+(o.flip?-24:24)*s,y-38*s);c.lineTo(x,y-31*s);c.closePath();c.fill();}
+const PAINTERS={building:drawBuilding,lighthouse:drawLighthouse,boat:drawBoat,stall:drawStall,person:drawPerson,tree:drawTree,lamp:drawLamp,barrel:drawBarrel,sign:drawSign,gull:drawGull,cloud:drawCloud,cat:drawCat,crane:drawCrane,flag:drawFlag};
+function objRadius(o){return {building:44,lighthouse:40,boat:42,stall:36,person:22,tree:26,lamp:20,crate:22,barrel:16,sign:32,buoy:18,gull:16,cloud:24,cat:18,crane:34,flag:24}[o.k]*o.s;}
+function objCenter(o,wy){if(o.k==='building')return[o.x,o.y-46*o.s];if(o.k==='lighthouse')return[o.x,o.y-64*o.s];if(o.k==='boat')return[o.x,o.y-22*o.s];if(o.k==='sign')return[o.x,o.y-40*o.s];if(o.k==='crate')return[o.x,Math.min(o.y,wy-6*o.s)];if(o.k==='buoy')return[o.x,Math.min(o.y,wy-2*o.s)-9*o.s];if(o.k==='lamp')return[o.x,o.y-24*o.s];if(o.k==='person')return[o.x,o.y-16*o.s];if(o.k==='tree')return[o.x,o.y-26*o.s];if(o.k==='crane')return[o.x+16*o.s,o.y-50*o.s];if(o.k==='flag')return[o.x,o.y-24*o.s];return[o.x,o.y-12*o.s];}
+// ---------- scene painting ----------
+function paintScene(c,scene,objs,water01,t){
+ const sky=scene.sky;c.fillStyle=grad(c,0,0,W,H,[[0,sky[0]],[.55,sky[1]],[.78,sky[2]]]);c.fillRect(0,0,W,H);
+ // distant skyline silhouettes
+ c.fillStyle='rgba(30,20,60,.45)';const R=rng(scene.seed);for(let x=0;x<W;){const w=26+R()*40,h=40+R()*70;c.fillRect(x,252-h,w,h);x+=w+4;}
+ // low sun + glow, sinking behind the rooftops
+ const sx=scene.sunX,sy=196;c.save();const sg=c.createRadialGradient(sx,sy,4,sx,sy,95);sg.addColorStop(0,'rgba(255,220,140,.95)');sg.addColorStop(.25,'rgba(255,170,80,.5)');sg.addColorStop(1,'rgba(255,140,60,0)');c.fillStyle=sg;c.beginPath();c.arc(sx,sy,95,0,7);c.fill();c.fillStyle='#ffdf9e';c.beginPath();c.arc(sx,sy,24,0,7);c.fill();c.restore();
+ // dock / quay
+ c.fillStyle=grad(c,0,252,W,40,[[0,'#7a5a3a'],[1,'#54391f']]);c.fillRect(0,252,W,34);
+ c.strokeStyle='rgba(0,0,0,.35)';c.lineWidth=2;for(let x=0;x<W;x+=36){c.beginPath();c.moveTo(x,252);c.lineTo(x-8,286);c.stroke();}
+ c.fillStyle='#3d2a16';c.fillRect(0,284,W,5);
+ // water (base at 289, rises up to y=196)
+ const wy=289-water01*93;
+ c.fillStyle=grad(c,0,wy,W,H-wy,[[0,'rgba(70,190,230,.88)'],[.3,'rgba(25,110,175,.95)'],[1,'rgba(10,55,110,.98)']]);c.fillRect(0,wy,W,H-wy);
+ // sun glitter path + wave lines
+ c.save();c.globalAlpha=.5;c.fillStyle='#ffd98a';for(let i=0;i<26;i++){const yy=wy+6+i*4.2;const ww=8+((i*37)%26);c.fillRect(sx-ww/2+Math.sin(t*.002+i)*6,yy,ww,2.4);}c.restore();
+ c.strokeStyle='rgba(200,240,255,.55)';c.lineWidth=2;c.beginPath();for(let x=0;x<=W;x+=8){const yy=wy+Math.sin(x*.06+t*.004)*2.4;x===0?c.moveTo(x,yy):c.lineTo(x,yy);}c.stroke();
+ c.strokeStyle='rgba(180,230,255,.25)';for(let r=0;r<4;r++){c.beginPath();for(let x=0;x<=W;x+=10){const yy=wy+18+r*22+Math.sin(x*.05+r+t*.003)*2;x===0?c.moveTo(x,yy):c.lineTo(x,yy);}c.stroke();}
+ // flooded quay sheen when water high
+ if(water01>.25){c.save();c.globalAlpha=Math.min(.4,(water01-.25)*.8);c.fillStyle='#9fe8ff';c.fillRect(0,wy,W,3);c.restore();}
+ // objects sorted by y
+ const sorted=[...objs].sort((a,b)=>a.y-b.y);
+ for(const o of sorted){if(o.k==='crate')drawCrate(c,o,wy);else if(o.k==='buoy')drawBuoy(c,o,wy);else if(PAINTERS[o.k])PAINTERS[o.k](c,o);}
+ // reflections of lit lamps in water
+ c.save();c.globalAlpha=.35;c.fillStyle='#ffe98a';for(const o of objs)if(o.k==='lamp'){c.fillRect(o.x-2,wy+4,4,26+((o.x*7)%14));}c.restore();
+ // vignette
+ const vg=c.createRadialGradient(W/2,H/2,H*.42,W/2,H/2,H*.85);vg.addColorStop(0,'rgba(0,0,0,0)');vg.addColorStop(1,'rgba(8,4,24,.38)');c.fillStyle=vg;c.fillRect(0,0,W,H);
+ return wy;
+}
+// ---------- scenes: 8 distinct harbors, 11 BIG differences each = 88 ----------
+let _id=0;function O(k,x,y,s,c,x2){return Object.assign({id:'o'+(_id++),k,x,y,s:s||1,c:c||'#888',n:(_id*7)%11},x2||{});}
+function D(id,type,extra,clue){return Object.assign({id,type,clue},extra||{});}
+function baseHarbor(pal){ // shared skeleton, varied by palette/seed per scene
+ const b=pal.buildings;const objs=[];
+ b.forEach((bb,i)=>objs.push(O('building',bb[0],252,bb[1],bb[2],{c2:bb[3],n:bb[4],t:bb[5]})));
+ return objs;}
+const SCENES=[];
+// 1 — Lantern Quay (cover scene)
+(function(){_id=0;const objs=baseHarbor({buildings:[[52,1.05,'#e8836b','#7a2d3a',0],[118,1.25,'#f2b880','#5a2d5a',1],[188,.95,'#7fb5c9','#23405a',2,'CAFÉ'],[262,1.3,'#e8d28a','#8a4a1a',3],[338,1.0,'#b88ad8','#3a2d6a',4],[412,1.2,'#f28a9a','#6a1a2d',5,'HOTEL'],[486,1.05,'#8ad8a8','#1a5a3a',6]]});
+ objs.push(O('cloud',90,46,1.1,'#ffd9c9'),O('cloud',330,34,.9,'#ffc9d9'),O('cloud',470,58,1.2,'#ffe4b8'));
+ objs.push(O('gull',150,80,1),O('gull',210,64,.8),O('gull',400,88,.9));
+ objs.push(O('lamp',86,266,1),O('lamp',238,266,1),O('lamp',392,266,1),O('lamp',500,266,.9));
+ objs.push(O('stall',150,272,1,'#e84a6b',{t:'FISH'}),O('stall',318,272,1,'#3aa88a',{t:'FRUIT'}));
+ objs.push(O('person',196,274,1,'#3a6ad8',{c2:'#ffd76a'}),O('person',282,276,.95,'#d84a8a',{flip:1}),O('person',448,274,1,'#2a9a6a'));
+ objs.push(O('cat',356,278,1,'#2b2b3a'));
+ objs.push(O('crate',108,270,1,'#c98a4b',{t:'7'}),O('crate',132,270,.9,'#c98a4b'),O('crate',430,270,1,'#c98a4b',{t:'3'}),O('crate',456,270,.85,'#c98a4b'));
+ objs.push(O('barrel',60,274,1,'#7a4a8a'),O('barrel',370,274,1,'#3a7ab8'));
+ objs.push(O('sign',262,268,1,'#b83a4a',{t:'PIER 9'}));
+ objs.push(O('tree',24,258,.9,'#2a8a5a'),O('tree',520,258,.85,'#3a9a6a'));
+ objs.push(O('boat',120,326,1,'#d84a4a',{c2:'#f7ecd2',t:'MIRA'}),O('boat',300,340,1.1,'#2a7ab8',{flip:1,t:'ORCA'}),O('boat',460,322,.9,'#e8a83a'));
+ objs.push(O('buoy',210,330,1,'#ff5a4e'),O('buoy',390,344,.9,'#ffb347'));
+ objs.push(O('flag',262,252,1,'#ff5a7a'));
+ const byT=t=>objs.find(o=>o.t===t);const lamp2=objs.filter(o=>o.k==='lamp')[1];const boat1=objs.filter(o=>o.k==='boat')[0];const boat2=objs.filter(o=>o.k==='boat')[1];
+ const diffs=[
+  D(byT('CAFÉ').id,'text',{t:'BAR'},'A café sign changes its name.'),
+  D(byT('HOTEL').id,'color',{c:'#3ad8d8'},'A whole hotel changes colour.'),
+  D(lamp2.id,'remove',{},'One harbor lamp goes missing.'),
+  D(boat1.id,'text',{t:'LUNA'},'A boat gets a new name.'),
+  D(boat2.id,'color',{c:'#e84a8a'},'A boat hull changes colour.'),
+  D(byT('FISH').id,'color',{c:'#ffb347'},'The fish stall awning changes colour.'),
+  D(byT('7').id,'text',{t:'12'},'A crate number changes.'),
+  D(byT('PIER 9').id,'text',{t:'PIER 4'},'The pier sign number changes.'),
+  D(objs.find(o=>o.k==='cat').id,'color',{c:'#f2f2f2'},'The cat changes colour.'),
+  D(objs.filter(o=>o.k==='person')[1].id,'move',{dx:44},'A harbor walker moves along the quay.'),
+  D(null,'add',{obj:O('lighthouse',505,252,.8,'#e84a4a')},'A lighthouse appears at the quay end.')];
+ SCENES.push({name:'Lantern Quay',sky:['#2b1a5e','#7a2d6a','#ff9d5c'],sunX:270,seed:11,objs,diffs});})();
+// 2 — Fishmarket Dawn
+(function(){_id=100;const objs=baseHarbor({buildings:[[60,1.15,'#f2a65a','#6a2d1a',2],[140,.9,'#e86a7a','#4a1a3a',0],[215,1.3,'#8ad8d0','#1a4a4a',1,'MARKET'],[300,1.0,'#f2d38a','#7a5a1a',4],[378,1.25,'#9ab8e8','#2d3a6a',3],[462,1.05,'#d88ab8','#5a2d4a',5]]});
+ objs.push(O('cloud',120,40,1,'#ffe4d0'),O('cloud',420,50,1.1,'#ffd0e0'));
+ objs.push(O('gull',90,70,.9),O('gull',260,58,1),O('gull',480,76,.8));
+ objs.push(O('stall',100,272,1.05,'#e84a4a',{t:'COD'}),O('stall',215,272,1.05,'#2a9ad8',{t:'CRAB'}),O('stall',330,272,1,'#e8a83a',{t:'NETS'}),O('stall',445,272,1,'#7ad84a',{t:'BAIT'}));
+ objs.push(O('lamp',160,266,.95),O('lamp',380,266,.95));
+ objs.push(O('person',150,276,1,'#d8b83a'),O('person',270,274,1,'#4a3ad8',{flip:1}),O('person',390,276,.95,'#d84a4a'),O('person',480,274,.9,'#2a8a6a'));
+ objs.push(O('crate',60,270,1,'#c98a4b',{t:'5'}),O('crate',300,270,1,'#c98a4b',{t:'9'}),O('crate',490,270,.9,'#c98a4b'));
+ objs.push(O('barrel',180,274,1,'#b83a3a'),O('barrel',200,274,.9,'#3a8ab8'),O('barrel',420,274,1,'#8a6ad8'));
+ objs.push(O('sign',215,268,1,'#1a6a5a',{t:'FRESH'}));
+ objs.push(O('tree',28,258,.85,'#2a7a4a'),O('tree',516,258,.9,'#3a9a5a'));
+ objs.push(O('boat',90,330,1,'#2a9a8a',{t:'PAPA'}),O('boat',270,344,1.15,'#e86a3a',{flip:1}),O('boat',450,328,.95,'#7a4ad8',{t:'ZED'}));
+ objs.push(O('buoy',180,336,1,'#ff7b39'),O('buoy',370,330,.9,'#ff5a4e'));
+ objs.push(O('cat',330,278,.95,'#e88a3a'));
+ const byT=t=>objs.find(o=>o.t===t);
+ const diffs=[
+  D(byT('MARKET').id,'text',{t:'BAKERY'},'The big market sign changes.'),
+  D(byT('COD').id,'remove',{},'A whole market stall vanishes.'),
+  D(byT('CRAB').id,'text',{t:'SHRIMP'},'A stall sign changes its catch.'),
+  D(byT('NETS').id,'color',{c:'#e84a8a'},'A stall awning changes colour.'),
+  D(byT('5').id,'text',{t:'8'},'A crate number changes.'),
+  D(byT('PAPA').id,'color',{c:'#f2d38a'},'A boat hull changes colour.'),
+  D(byT('ZED').id,'move',{dx:-52},'A boat drifts to a new mooring.'),
+  D(objs.find(o=>o.k==='cat').id,'remove',{},'The market cat disappears.'),
+  D(objs.filter(o=>o.k==='barrel')[0].id,'color',{c:'#ffd76a'},'A barrel changes colour.'),
+  D(objs.filter(o=>o.k==='person')[2].id,'scale',{s:1.35},'A shopper grows much taller.'),
+  D(null,'add',{obj:O('flag',378,252,1,'#3ad8d8')},'A flag appears on a rooftop.')];
+ SCENES.push({name:'Fishmarket Dawn',sky:['#3a2d6a','#b84a6a','#ffb37a'],sunX:120,seed:23,objs,diffs});})();
+// 3 — Lighthouse Point
+(function(){_id=200;const objs=baseHarbor({buildings:[[70,1.0,'#8ab8e8','#2d3a6a',1],[160,1.2,'#e8c88a','#6a4a1a',3,'INN'],[250,.9,'#d88a9a','#5a2d3a',0],[330,1.1,'#7ad8b8','#1a5a4a',2],[420,1.0,'#f2a65a','#7a3a1a',4]]});
+ objs.push(O('lighthouse',500,252,1.15,'#e84a4a'));
+ objs.push(O('cloud',80,44,1.1,'#d0e4ff'),O('cloud',300,36,.9,'#ffe4d0'));
+ objs.push(O('gull',180,66,1),O('gull',380,54,.85),O('gull',460,90,.9));
+ objs.push(O('lamp',110,266,1),O('lamp',290,266,1));
+ objs.push(O('person',200,274,1,'#e84a6b'),O('person',360,276,.95,'#2a6ad8',{flip:1}));
+ objs.push(O('crate',140,270,1,'#c98a4b',{t:'2'}),O('crate',400,270,.9,'#c98a4b'));
+ objs.push(O('barrel',240,274,1,'#5a7a3a'));
+ objs.push(O('sign',330,268,1,'#2d4a7a',{t:'LIGHT'}));
+ objs.push(O('tree',30,258,1,'#2a6a4a'),O('tree',460,258,.8,'#3a8a5a'));
+ objs.push(O('boat',110,334,1,'#3a8ad8',{t:'WAVE'}),O('boat',300,346,1.1,'#d84a6b',{flip:1}),O('boat',470,360,.9,'#2a9a6a'));
+ objs.push(O('buoy',210,332,1,'#ffd76a'),O('buoy',410,338,.9,'#ff5a4e'));
+ objs.push(O('cat',290,278,1,'#5a5a6a'));
+ objs.push(O('flag',160,252,1,'#ff7b39'));
+ const byT=t=>objs.find(o=>o.t===t);const lh=objs.find(o=>o.k==='lighthouse');
+ const diffs=[
+  D(lh.id,'color',{c:'#2a7ab8'},'The lighthouse stripes change colour.'),
+  D(lh.id,'flip',{},'The lighthouse beam swings the other way.'),
+  D(byT('INN').id,'text',{t:'CAFÉ'},'The inn sign changes.'),
+  D(byT('WAVE').id,'text',{t:'TIDE'},'A boat name changes.'),
+  D(byT('2').id,'remove',{},'A numbered crate vanishes.'),
+  D(byT('LIGHT').id,'text',{t:'ROCKS'},'The point sign changes its word.'),
+  D(objs.filter(o=>o.k==='boat')[1].id,'scale',{s:1.4},'A boat grows much bigger.'),
+  D(objs.find(o=>o.k==='cat').id,'move',{dx:48},'The cat moves along the quay.'),
+  D(objs.filter(o=>o.k==='lamp')[0].id,'remove',{},'A lamp goes missing.'),
+  D(objs.filter(o=>o.k==='tree')[0].id,'color',{c:'#e8a83a'},'A tree turns autumn gold.'),
+  D(null,'add',{obj:O('stall',250,272,1,'#b84ad8',{t:'TEA'})},'A tea stall appears on the quay.')];
+ SCENES.push({name:'Lighthouse Point',sky:['#141a4d','#3a3a7a','#e88a5c'],sunX:470,seed:37,objs,diffs});})();
+// 4 — Crane Docks
+(function(){_id=300;const objs=baseHarbor({buildings:[[56,1.2,'#9aa8b8','#3a4255',4],[140,1.0,'#e8a83a','#6a4a1a',1,'DEPOT'],[230,1.25,'#7a8aa8','#2d3548',2],[330,.95,'#d88a6a','#5a2d1a',0],[420,1.15,'#8ab8a8','#1a4a3a',3],[498,1.0,'#b8a88a','#4a3a2d',5]]});
+ objs.push(O('crane',180,252,1.1),O('crane',400,252,.95));
+ objs.push(O('cloud',140,42,1,'#cfd8e8'),O('cloud',430,52,1.1,'#ffe4c9'));
+ objs.push(O('gull',280,70,.9),O('gull',90,84,.8));
+ objs.push(O('lamp',90,266,1),O('lamp',300,266,1),O('lamp',480,266,.95));
+ objs.push(O('crate',120,270,1.1,'#c98a4b',{t:'40'}),O('crate',150,270,.95,'#c98a4b'),O('crate',260,270,1,'#c98a4b',{t:'17'}),O('crate',360,270,1,'#c98a4b'),O('crate',470,270,.9,'#c98a4b',{t:'6'}));
+ objs.push(O('barrel',210,274,1,'#8a3a3a'),O('barrel',320,274,1,'#3a6a8a'));
+ objs.push(O('person',230,274,1,'#e8a83a'),O('person',340,276,.95,'#4a4a5a',{flip:1}),O('person',440,274,.9,'#d84a4a'));
+ objs.push(O('sign',330,268,1,'#3a4255',{t:'DOCK 3'}));
+ objs.push(O('boat',140,338,1.15,'#5a6a7a',{t:'CARGO'}),O('boat',350,330,1,'#b83a3a',{flip:1}),O('boat',480,348,.9,'#2a8a7a'));
+ objs.push(O('buoy',250,340,1,'#ffb347'));
+ objs.push(O('cat',300,278,.9,'#2b2b3a'));
+ const byT=t=>objs.find(o=>o.t===t);
+ const diffs=[
+  D(byT('DEPOT').id,'text',{t:'STORE'},'The depot sign changes.'),
+  D(byT('40').id,'text',{t:'41'},'A crate number changes by one.'),
+  D(byT('17').id,'color',{c:'#7ad84a'},'A crate is repainted green.'),
+  D(byT('DOCK 3').id,'text',{t:'DOCK 8'},'The dock sign number changes.'),
+  D(byT('CARGO').id,'remove',{},'The cargo boat sails away.'),
+  D(objs.filter(o=>o.k==='crane')[0].id,'move',{dx:36},'A crane slides along the dock.'),
+  D(objs.filter(o=>o.k==='lamp')[1].id,'remove',{},'A dock lamp goes missing.'),
+  D(objs.filter(o=>o.k==='person')[0].id,'color',{c:'#3ad8d8'},'A docker changes jacket colour.'),
+  D(objs.filter(o=>o.k==='barrel')[1].id,'scale',{s:1.4},'A barrel grows much bigger.'),
+  D(objs.find(o=>o.k==='cat').id,'color',{c:'#f2f2f2'},'The dock cat changes colour.'),
+  D(null,'add',{obj:O('flag',230,252,1,'#ffd76a')},'A flag appears over the depot.')];
+ SCENES.push({name:'Crane Docks',sky:['#2d3548','#6a5a7a','#f2a65a'],sunX:200,seed:41,objs,diffs});})();
+// 5 — Old Town Steps
+(function(){_id=400;const objs=baseHarbor({buildings:[[48,1.3,'#e8b8d8','#6a2d5a',2],[122,1.0,'#f2d38a','#7a5a1a',0,'BAKERY'],[198,1.2,'#a88ad8','#3a2d6a',3],[276,.95,'#f28a7a','#7a2d1a',1],[354,1.25,'#8ad8c8','#1a5a4a',4,'BOOKS'],[436,1.05,'#e8d2a8','#6a4a2d',5],[502,1.15,'#b8c8e8','#2d3a5a',2]]});
+ objs.push(O('cloud',160,38,1,'#ffe4ec'),O('cloud',400,46,1.1,'#ffd9b8'));
+ objs.push(O('gull',240,62,.9),O('gull',340,78,.8));
+ objs.push(O('lamp',100,266,1),O('lamp',250,266,1),O('lamp',410,266,1));
+ objs.push(O('stall',170,272,1,'#d84a8a',{t:'CAKE'}),O('stall',320,272,1,'#3a9ad8',{t:'TOYS'}));
+ objs.push(O('person',220,274,1,'#7a3ad8'),O('person',380,276,.95,'#e86a3a',{flip:1}),O('person',470,274,.9,'#2a9a8a'));
+ objs.push(O('tree',70,258,1,'#e88ab8'),O('tree',300,258,.85,'#3a9a6a'),O('tree',520,258,.9,'#2a8a5a'));
+ objs.push(O('crate',130,270,.9,'#c98a4b',{t:'4'}),O('crate',440,270,1,'#c98a4b'));
+ objs.push(O('sign',276,268,1,'#6a2d5a',{t:'OLD TOWN'}));
+ objs.push(O('cat',260,278,1,'#e88a3a'));
+ objs.push(O('boat',130,332,1,'#b84ad8',{t:'ROSE'}),O('boat',320,344,1.05,'#2a7ab8',{flip:1}),O('boat',470,330,.9,'#e8a83a'));
+ objs.push(O('buoy',220,338,.9,'#ff5a7a'));
+ objs.push(O('flag',354,252,1,'#ff5a4e'));
+ const byT=t=>objs.find(o=>o.t===t);
+ const diffs=[
+  D(byT('BAKERY').id,'text',{t:'FLORIST'},'The bakery sign changes trade.'),
+  D(byT('BOOKS').id,'color',{c:'#e84a6b'},'The bookshop changes colour.'),
+  D(byT('CAKE').id,'remove',{},'The cake stall vanishes.'),
+  D(byT('TOYS').id,'text',{t:'KITES'},'A stall changes what it sells.'),
+  D(byT('ROSE').id,'color',{c:'#3ad8a8'},'A boat hull changes colour.'),
+  D(byT('4').id,'text',{t:'9'},'A crate number changes.'),
+  D(objs.filter(o=>o.k==='tree')[0].id,'color',{c:'#3a9a6a'},'The pink tree turns green.'),
+  D(objs.filter(o=>o.k==='person')[1].id,'move',{dx:-46},'A stroller moves along the steps.'),
+  D(objs.find(o=>o.k==='flag').id,'color',{c:'#3ad8d8'},'The rooftop flag changes colour.'),
+  D(objs.filter(o=>o.k==='lamp')[2].id,'remove',{},'A street lamp goes missing.'),
+  D(null,'add',{obj:O('barrel',490,274,1,'#d84a8a')},'A pink barrel appears by the steps.')];
+ SCENES.push({name:'Old Town Steps',sky:['#3a1a4d','#8a3a6a','#ffb37a'],sunX:330,seed:53,objs,diffs});})();
+// 6 — Festival Pier
+(function(){_id=500;const objs=baseHarbor({buildings:[[60,1.1,'#f28ab8','#7a1a4a',3],[145,1.25,'#ffd76a','#8a6a1a',1,'FEST'],[232,.95,'#7ad8e8','#1a5a6a',2],[318,1.2,'#b88ae8','#4a2d7a',0],[404,1.05,'#f2a65a','#7a3a1a',4],[484,1.15,'#8ae8a8','#1a6a3a',5]]});
+ objs.push(O('cloud',100,40,1,'#ffd9ec'),O('cloud',380,34,1.1,'#ffe4b8'));
+ objs.push(O('gull',200,58,1),O('gull',300,72,.85));
+ objs.push(O('flag',145,252,1,'#ff5a4e'),O('flag',318,252,1,'#3ad8d8'),O('flag',484,252,1,'#ffd76a'));
+ objs.push(O('lamp',90,266,1),O('lamp',270,266,1),O('lamp',450,266,1));
+ objs.push(O('stall',130,272,1.05,'#e84a8a',{t:'POP'}),O('stall',270,272,1,'#ffb347',{t:'MUSIC'}),O('stall',410,272,1,'#7ad84a',{t:'GAMES'}));
+ objs.push(O('person',190,276,1,'#ff5a4e'),O('person',330,274,.95,'#3ad8d8',{flip:1}),O('person',470,276,.9,'#ffd76a'));
+ objs.push(O('crate',70,270,.95,'#c98a4b',{t:'11'}),O('crate',350,270,1,'#c98a4b'));
+ objs.push(O('barrel',230,274,1,'#b84ad8'));
+ objs.push(O('sign',318,268,1,'#7a1a4a',{t:'PIER'}));
+ objs.push(O('tree',26,258,.9,'#3a9a6a'),O('tree',520,258,.85,'#2a8a5a'));
+ objs.push(O('boat',120,334,1,'#ff7bc0',{t:'PARTY'}),O('boat',300,346,1.1,'#ffd76a',{flip:1}),O('boat',460,330,.95,'#3ad8d8'));
+ objs.push(O('buoy',210,336,1,'#ff5a4e'),O('buoy',390,342,.9,'#ffb347'));
+ objs.push(O('cat',290,278,.95,'#f2f2f2'));
+ const byT=t=>objs.find(o=>o.t===t);
+ const diffs=[
+  D(byT('FEST').id,'text',{t:'FAIR'},'The festival hall sign changes.'),
+  D(byT('POP').id,'color',{c:'#3ad8d8'},'The popcorn stall changes colour.'),
+  D(byT('MUSIC').id,'remove',{},'The music stall vanishes.'),
+  D(byT('PARTY').id,'text',{t:'DANCE'},'A party boat gets a new name.'),
+  D(byT('11').id,'text',{t:'18'},'A crate number changes.'),
+  D(objs.filter(o=>o.k==='flag')[1].id,'color',{c:'#ff5a4e'},'A festival flag changes colour.'),
+  D(objs.filter(o=>o.k==='boat')[1].id,'color',{c:'#b84ad8'},'A boat hull changes colour.'),
+  D(objs.find(o=>o.k==='cat').id,'move',{dx:52},'The festival cat moves along the pier.'),
+  D(objs.filter(o=>o.k==='lamp')[0].id,'remove',{},'A pier lamp goes missing.'),
+  D(objs.filter(o=>o.k==='person')[2].id,'scale',{s:1.35},'A festival-goer grows much taller.'),
+  D(null,'add',{obj:O('stall',200,272,.95,'#ff7b39',{t:'CANDY'})},'A candy stall appears on the pier.')];
+ SCENES.push({name:'Festival Pier',sky:['#2d1a5e','#a83a7a','#ff9d7a'],sunX:260,seed:67,objs,diffs});})();
+// 7 — Quiet Moorings
+(function(){_id=600;const objs=baseHarbor({buildings:[[66,1.0,'#5a7a9a','#22344a',1],[156,1.15,'#7a9a8a','#2d4a3a',2,'MOOR'],[248,.9,'#8a7ab8','#3a2d5a',3],[338,1.1,'#6a8aa8','#22344a',0],[428,1.0,'#9ab88a','#3a5a2d',4],[500,.95,'#7a6a9a','#33224a',5]]});
+ objs.push(O('cloud',140,44,1.1,'#b8c8e8'),O('cloud',420,52,.95,'#d8e4f2'));
+ objs.push(O('gull',220,66,.9),O('gull',360,58,.8));
+ objs.push(O('lamp',120,266,.95),O('lamp',320,266,.95));
+ objs.push(O('person',200,274,.95,'#4a6a8a'),O('person',400,276,.9,'#7a8a5a',{flip:1}));
+ objs.push(O('crate',90,270,.95,'#c98a4b',{t:'1'}),O('crate',280,270,1,'#c98a4b'),O('crate',460,270,.9,'#c98a4b',{t:'8'}));
+ objs.push(O('barrel',240,274,.95,'#5a6a7a'));
+ objs.push(O('sign',248,268,1,'#22344a',{t:'MOORINGS'}));
+ objs.push(O('tree',36,258,1,'#2d6a4a'),O('tree',300,258,.8,'#3a7a55'),O('tree',518,258,.9,'#2d6a4a'));
+ objs.push(O('boat',110,330,1,'#4a7a9a',{t:'CALM'}),O('boat',260,342,1.05,'#7a9a6a',{flip:1}),O('boat',410,332,.95,'#9a7a5a'),O('boat',500,352,.85,'#5a8a8a'));
+ objs.push(O('buoy',190,338,.95,'#e8e2d0'),O('buoy',350,346,.9,'#ff9d5c'));
+ objs.push(O('cat',330,278,.9,'#3a3a4a'));
+ objs.push(O('flag',156,252,.95,'#7ad8b8'));
+ const byT=t=>objs.find(o=>o.t===t);
+ const diffs=[
+  D(byT('MOOR').id,'text',{t:'ANCHOR'},'The mooring office sign changes.'),
+  D(byT('CALM').id,'color',{c:'#e86a3a'},'A quiet boat turns bright orange.'),
+  D(byT('1').id,'remove',{},'A numbered crate vanishes.'),
+  D(byT('8').id,'text',{t:'3'},'A crate number changes.'),
+  D(byT('MOORINGS').id,'text',{t:'NO WAKE'},'The moorings sign changes its words.'),
+  D(objs.filter(o=>o.k==='boat')[3].id,'remove',{},'A small boat leaves its mooring.'),
+  D(objs.filter(o=>o.k==='tree')[1].id,'color',{c:'#e8a83a'},'A tree turns autumn gold.'),
+  D(objs.find(o=>o.k==='flag').id,'flip',{},'The flag swings to the other side.'),
+  D(objs.filter(o=>o.k==='person')[0].id,'move',{dx:50},'A walker moves along the moorings.'),
+  D(objs.filter(o=>o.k==='lamp')[1].id,'remove',{},'A mooring lamp goes missing.'),
+  D(null,'add',{obj:O('lighthouse',520,252,.7,'#2a7ab8')},'A small lighthouse appears at the point.')];
+ SCENES.push({name:'Quiet Moorings',sky:['#101a3d','#2d4a6a','#e8a87a'],sunX:90,seed:71,objs,diffs});})();
+// 8 — Storm Market
+(function(){_id=700;const objs=baseHarbor({buildings:[[54,1.2,'#8a8aa8','#33334d',2],[134,1.0,'#d8a86a','#6a4a1a',0,'STORM'],[214,1.25,'#7a9ab8','#2d4255',3],[300,.95,'#c88a9a','#5a2d3a',1],[382,1.15,'#9ab89a','#334a33',4],[462,1.05,'#e8c88a','#6a5a2d',5,'HOTEL'],[516,1.0,'#8a7ab8','#3a2d5a',2]]});
+ objs.push(O('cloud',90,40,1.2,'#9aa8c8'),O('cloud',280,32,1.1,'#8a98b8'),O('cloud',460,48,1.2,'#a8b4d0'));
+ objs.push(O('gull',170,74,.9),O('gull',380,66,.85));
+ objs.push(O('stall',110,272,1,'#5a7ab8',{t:'RAIN'}),O('stall',250,272,1,'#b85a3a',{t:'SOUP'}),O('stall',390,272,1,'#3a9a7a',{t:'ROPE'}));
+ objs.push(O('lamp',180,266,1),O('lamp',330,266,1),O('lamp',490,266,.95));
+ objs.push(O('person',160,276,1,'#e8d83a'),O('person',300,274,.95,'#3a4a6a',{flip:1}),O('person',440,276,.9,'#d84a6b'));
+ objs.push(O('crate',60,270,1,'#c98a4b',{t:'20'}),O('crate',330,270,.95,'#c98a4b'),O('crate',480,270,.9,'#c98a4b',{t:'2'}));
+ objs.push(O('barrel',210,274,1,'#4a5a7a'),O('barrel',420,274,.95,'#7a3a5a'));
+ objs.push(O('sign',300,268,1,'#33334d',{t:'STORM BAY'}));
+ objs.push(O('tree',24,258,.9,'#3a6a4a'),O('tree',522,258,.85,'#2d5a3a'));
+ objs.push(O('boat',120,336,1.05,'#3a5a7a',{t:'GALE'}),O('boat',300,348,1.1,'#b85a3a',{flip:1}),O('boat',460,334,.95,'#5a8a6a'));
+ objs.push(O('buoy',220,340,1,'#ffd76a'),O('buoy',390,346,.9,'#ff5a4e'));
+ objs.push(O('cat',270,278,.95,'#8a8a9a'));
+ const byT=t=>objs.find(o=>o.t===t);
+ const diffs=[
+  D(byT('STORM').id,'text',{t:'CALM'},'The storm hall sign changes.'),
+  D(byT('HOTEL').id,'color',{c:'#3ad8d8'},'The hotel changes colour.'),
+  D(byT('RAIN').id,'text',{t:'COATS'},'A stall changes what it sells.'),
+  D(byT('SOUP').id,'remove',{},'The soup stall vanishes.'),
+  D(byT('GALE').id,'color',{c:'#ffd76a'},'A boat hull changes colour.'),
+  D(byT('20').id,'text',{t:'25'},'A crate number changes.'),
+  D(byT('STORM BAY').id,'text',{t:'STORM PORT'},'The bay sign changes its name.'),
+  D(objs.filter(o=>o.k==='cloud')[1].id,'color',{c:'#ffd9c9'},'A storm cloud turns sunset pink.'),
+  D(objs.filter(o=>o.k==='person')[0].id,'color',{c:'#ff5a4e'},'A raincoat changes colour.'),
+  D(objs.find(o=>o.k==='cat').id,'remove',{},'The storm cat disappears.'),
+  D(null,'add',{obj:O('flag',214,252,1,'#ff5a4e')},'A storm flag appears on a rooftop.')];
+ SCENES.push({name:'Storm Market',sky:['#1a1a3d','#4a3a6a','#d88a6a'],sunX:430,seed:83,objs,diffs});})();
+const TOTAL_DIFFS=SCENES.reduce((n,s)=>n+s.diffs.length,0);
+function applyB(scene){const map=new Map(scene.objs.map(o=>[o.id,Object.assign({},o)]));const added=[];
+ for(const d of scene.diffs){if(d.type==='add'){added.push(Object.assign({},d.obj));continue;}const o=map.get(d.id);if(!o)continue;
+  if(d.type==='remove')map.delete(d.id);else if(d.type==='color')o.c=d.c;else if(d.type==='text')o.t=d.t;else if(d.type==='move')o.x+=d.dx;else if(d.type==='scale')o.s=d.s;else if(d.type==='flip')o.flip=!o.flip;}
+ return [...map.values(),...added];}
+function diffCenter(scene,d,wy){ // center in A coords (or B for adds/moves) — use midpoint for moves
+ if(d.type==='add')return objCenter(d.obj,wy);
+ const o=scene.objs.find(x=>x.id===d.id);if(!o)return[0,0];
+ const[cx,cy]=objCenter(o,wy);if(d.type==='move')return[cx+d.dx/2,cy];return[cx,cy];}
+// ---------- game state ----------
+const $=id=>document.getElementById(id);
+const cvA=$('cvA'),cvB=$('cvB'),ctxA=cvA.getContext('2d'),ctxB=cvB.getContext('2d');
+let G=null;let stars={};try{stars=JSON.parse(localStorage.getItem('htll-stars')||'{}');}catch(e){}
+let audio=null;function beep(f,dur,type){try{audio=audio||new(window.AudioContext||window.webkitAudioContext)();const o=audio.createOscillator(),g=audio.createGain();o.type=type||'sine';o.frequency.value=f;g.gain.setValueAtTime(.12,audio.currentTime);g.gain.exponentialRampToValueAtTime(.001,audio.currentTime+dur);o.connect(g);g.connect(audio.destination);o.start();o.stop(audio.currentTime+dur);}catch(e){}}
+function startScene(i,preset){
+ const scene=SCENES[i];G={i,scene,objsB:applyB(scene),found:new Set(),water:.08,waterTarget:.08,score:0,hints:3,t0:Date.now(),elapsed:0,over:false,cur:{panel:0,x:W/2,y:H/2},hintIdx:-1,hintUntil:0,shake:0,splash:null};
+ if(preset)preset(G);
+ $('menu').style.display='none';$('play').style.display='block';$('sceneName').textContent=scene.name;updateHUD();drawAll(performance.now());}
+function leftCount(){return G.scene.diffs.length-G.found.size;}
+function updateHUD(){if(!G)return;$('left').textContent=leftCount()+' LEFT';$('score').textContent='★ '+G.score;$('hintBtn').textContent='💡 Hint ×'+G.hints+' (H)';$('hintBtn').disabled=G.hints<=0||G.over;
+ const pct=Math.round(G.waterTarget*100);$('waterBar').style.width=Math.max(3,pct)+'%';$('waterLabel').textContent='🌊 Tide '+pct+'% — '+(pct<35?'the quay is dry.':pct<65?'water is lapping the dock…':pct<90?'crates are floating!':'the town is about to flood!');}
+function drawPanel(c,objs,isB,t){
+ const wy=paintScene(c,G.scene,objs,G.water,t);
+ // found markers: thin glowing RINGS (never filled) on both panels
+ const wyA=289-G.water*93;
+ for(const idx of G.found){const d=G.scene.diffs[idx];const[cx,cy]=diffCenter(G.scene,d,wyA);const r=drawRadius(G.scene,d);
+  c.save();c.strokeStyle='#7dff8a';c.lineWidth=2.6;c.shadowColor='#7dff8a';c.shadowBlur=9;c.beginPath();c.arc(cx,cy,r,0,7);c.stroke();
+  c.strokeStyle='rgba(255,255,255,.8)';c.lineWidth=1;c.beginPath();c.arc(cx,cy,r+3.5,0,7);c.stroke();c.restore();}
+ // hint pulse
+ if(G.hintIdx>=0&&performance.now()<G.hintUntil){const d=G.scene.diffs[G.hintIdx];const[cx,cy]=diffCenter(G.scene,d,wyA);const r=drawRadius(G.scene,d)+6+Math.sin(t*.01)*3;
+  c.save();c.strokeStyle='#ffd76a';c.lineWidth=3;c.setLineDash([8,6]);c.shadowColor='#ffd76a';c.shadowBlur=12;c.beginPath();c.arc(cx,cy,r,0,7);c.stroke();c.restore();}
+ // splash on wrong tap
+ if(G.splash&&performance.now()-G.splash.t<600){const p=(performance.now()-G.splash.t)/600;c.save();c.globalAlpha=1-p;c.strokeStyle='#ff5a4e';c.lineWidth=3;c.beginPath();c.arc(G.splash.x,G.splash.y,10+p*26,0,7);c.stroke();c.restore();}
+ // keyboard cursor
+ if((isB?1:0)===G.cur.panel&&!G.over&&!G.hideCursor){c.save();c.strokeStyle='#fff';c.lineWidth=2;c.setLineDash([6,4]);c.beginPath();c.arc(G.cur.x,G.cur.y,18,0,7);c.stroke();c.restore();}
+}
+function diffRadius(scene,d){if(d.type==='add')return objRadius(d.obj)+8;const o=scene.objs.find(x=>x.id===d.id);if(!o)return 30;let r=objRadius(o)+8;if(d.type==='scale')r=Math.max(r,objRadius(Object.assign({},o,{s:d.s}))+8);if(d.type==='move')r+=Math.abs(d.dx)/2;return r;}
+function drawRadius(scene,d){const o=d.type==='add'?d.obj:scene.objs.find(x=>x.id===d.id);if(!o)return 24;
+ const base={building:33,lighthouse:30,boat:31,stall:27,person:19,tree:23,lamp:17,crate:19,barrel:15,sign:25,buoy:16,gull:15,cloud:22,cat:16,crane:30,flag:21}[o.k]||22;
+ let r=base*o.s;if(d.type==='scale')r=base*Math.max(o.s,d.s);if(d.type==='move')r+=Math.abs(d.dx)/2;return r;}
+function drawAll(t){
+ if(!G)return;G.water+=(G.waterTarget-G.water)*.08;
+ const sh=G.shake>0?Math.sin(t*.09)*3*G.shake:0;if(G.shake>0)G.shake-=.06;
+ for(const[cv,c,objs,isB]of[[cvA,ctxA,G.scene.objs,false],[cvB,ctxB,G.objsB,true]]){c.save();c.translate(sh,0);drawPanel(c,objs,isB,t);c.restore();}
+ cvA.classList.toggle('active',G.cur.panel===0);cvB.classList.toggle('active',G.cur.panel===1);
+ if(!G.over){G.elapsed=Math.floor((Date.now()-G.t0)/1000);$('timer').textContent='⏱ '+Math.floor(G.elapsed/60)+':'+String(G.elapsed%60).padStart(2,'0');}
+ requestAnimationFrame(drawAll);}
+function tap(x,y){
+ if(!G||G.over)return;const wy=289-G.water*93;let hit=-1,best=1e9;
+ G.scene.diffs.forEach((d,idx)=>{if(G.found.has(idx))return;const[cx,cy]=diffCenter(G.scene,d,wy);const dist=Math.hypot(x-cx,y-cy);const r=diffRadius(G.scene,d);if(dist<r&&dist<best){best=dist;hit=idx;}});
+ if(hit>=0){G.found.add(hit);G.score+=100;G.waterTarget=Math.max(.05,G.waterTarget-.045);beep(880,.18);beep(1320,.22);
+  $('msg').textContent='✦ Found it! '+leftCount()+' to go — the tide eases back.';$('clue').textContent='';
+  if(leftCount()===0)winScene();}
+ else{G.waterTarget=Math.min(1,G.waterTarget+.13);G.shake=1;G.splash={x,y,t:performance.now()};G.score=Math.max(0,G.score-25);beep(140,.3,'triangle');
+  $('msg').textContent='🌊 Wrong tap — the water rises!';if(G.waterTarget>=1)floodScene();}
+ updateHUD();}
+function winScene(){G.over=true;const st=G.waterTarget<.35?3:G.waterTarget<.65?2:1;stars[G.i]=Math.max(stars[G.i]||0,st);try{localStorage.setItem('htll-stars',JSON.stringify(stars));}catch(e){}
+ beep(660,.2);setTimeout(()=>beep(880,.2),140);setTimeout(()=>beep(1180,.35),300);
+ showOverlay('🌅 Harbor saved!','You found all '+G.scene.diffs.length+' differences in '+G.scene.name+' with the tide at '+Math.round(G.waterTarget*100)+'%. '+'★'.repeat(st)+'☆'.repeat(3-st)+' · Score '+G.score,'Back to harbors',showMenu);}
+function floodScene(){G.over=true;beep(90,.6,'sawtooth');
+ showOverlay('🌊 The tide took '+G.scene.name+'!','The water reached the rooftops with '+leftCount()+' differences still hidden. Tap more carefully — every wrong guess raises the harbor.','Try again',()=>startScene(G.i));}
+function showOverlay(title,text,btn,fn){$('ovTitle').textContent=title;$('ovText').textContent=text;$('ovBtn').textContent=btn;$('overlay').style.display='flex';$('ovBtn').onclick=()=>{$('overlay').style.display='none';fn&&fn();};}
+function useHint(){if(!G||G.over||G.hints<=0)return;const remaining=G.scene.diffs.map((d,i)=>i).filter(i=>!G.found.has(i));if(!remaining.length)return;
+ G.hintIdx=remaining[0];G.hintUntil=performance.now()+2600;G.hints--;G.score=Math.max(0,G.score-30);beep(520,.15);
+ $('clue').textContent='💡 Clue: '+G.scene.diffs[G.hintIdx].clue;updateHUD();}
+function showMenu(){G=null;$('play').style.display='none';$('menu').style.display='block';$('sceneName').textContent='Pick a harbor';$('left').textContent=SCENES.length+' HARBORS · '+TOTAL_DIFFS+' DIFFS';$('waterBar').style.width='8%';$('waterLabel').textContent='🌊 Tide level — wrong taps raise it. Find differences to hold it back.';buildGrid();}
+function buildGrid(){const g=$('grid');g.innerHTML='';
+ SCENES.forEach((s,i)=>{const card=document.createElement('div');card.className='card';const cv=document.createElement('canvas');cv.width=W;cv.height=H;
+  paintScene(cv.getContext('2d'),s,s.objs,.12,1200);
+  const b=document.createElement('b');b.textContent=(i+1)+'. '+s.name;const sp=document.createElement('span');
+  sp.textContent=s.diffs.length+' differences'+(stars[i]?' · '+'★'.repeat(stars[i])+'☆'.repeat(3-stars[i]):'');
+  card.append(cv,b,sp);card.onclick=()=>startScene(i);g.appendChild(card);});}
+// input
+function panelPos(cv,e){const r=cv.getBoundingClientRect();return[(e.clientX-r.left)*W/r.width,(e.clientY-r.top)*H/r.height];}
+cvA.addEventListener('click',e=>{const[x,y]=panelPos(cvA,e);G.cur.panel=0;tap(x,y);});
+cvB.addEventListener('click',e=>{const[x,y]=panelPos(cvB,e);G.cur.panel=1;tap(x,y);});
+$('hintBtn').onclick=useHint;$('menuBtn').onclick=showMenu;
+document.addEventListener('keydown',e=>{if(!G||G.over)return;const step=e.shiftKey?28:12;
+ if(e.key==='ArrowLeft'){G.cur.x=Math.max(10,G.cur.x-step);e.preventDefault();}
+ else if(e.key==='ArrowRight'){G.cur.x=Math.min(W-10,G.cur.x+step);e.preventDefault();}
+ else if(e.key==='ArrowUp'){G.cur.y=Math.max(10,G.cur.y-step);e.preventDefault();}
+ else if(e.key==='ArrowDown'){G.cur.y=Math.min(H-10,G.cur.y+step);e.preventDefault();}
+ else if(e.key==='Tab'){G.cur.panel=1-G.cur.panel;e.preventDefault();}
+ else if(e.key==='Enter'||e.key===' '){tap(G.cur.x,G.cur.y);e.preventDefault();}
+ else if(e.key==='h'||e.key==='H'){useHint();}});
+// deterministic screenshot states
+const shot=new URLSearchParams(location.search).get('shot');
+if(shot==='cover'){startScene(0,g=>{g.water=.74;g.waterTarget=.74;g.hideCursor=true;g.found=new Set([0,2,3,5,6,8,9,10]);g.score=760;g.t0=Date.now()-94000;});$('msg').textContent='🌊 The tide is at the crates — 3 differences still hide in Lantern Quay!';}
+else if(shot==='grid'){showMenu();}
+else if(shot==='scene3'){startScene(2,g=>{g.water=.42;g.waterTarget=.42;g.hideCursor=true;g.found=new Set([0,2,4,7]);g.score=380;g.t0=Date.now()-61000;});}
+else if(shot==='win'){startScene(5,g=>{g.water=.3;g.waterTarget=.3;g.found=new Set(g.scene.diffs.map((d,i)=>i));g.score=1125;});setTimeout(()=>winScene(),350);}
+else{showMenu();}
+window.__game={SCENES,TOTAL_DIFFS,applyB,diffCenter,diffRadius,startScene,tap,useHint,paintScene,get G(){return G;}};
+</script></body></html>
